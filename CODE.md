@@ -4,7 +4,7 @@
 
 This is the part of the project that turns sensor records into the numbers the published lines read, trains
 a line, calibrates it and applies it. It is what makes the four models on the Hub usable by someone other
-than me. The collector that makes the records is not here yet. It comes in stage two.
+than me. The collector that makes the records is stage two: see [COLLECTOR.md](COLLECTOR.md).
 
 | module | what it does |
 |---|---|

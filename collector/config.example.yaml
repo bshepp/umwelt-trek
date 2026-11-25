@@ -1,0 +1,392 @@
+# config.example.yaml - an example configuration, derived from the working laptop's
+# config for walks, with the camera OFF.
+# Owner, 2026-09-27: "No video on the webcam, microphones just doing the normal
+# sound characterizations not streaming audio." audio_spectrum keeps band levels
+# only (no waveform) from all three mics.
+#
+# PLACEHOLDERS: every SERIAL_HERE, the WiFi interface names and the by-id device
+# paths are examples. Replace them with your own devices' values
+# (ls /dev/serial/by-id, rtl_test, ip link). Run with:
+#
+#   python3 collector_v3.py -c config.example.yaml -o ~/data/session_name
+#
+# Comments marked "E6420:" are notes from the laptop this was written on
+# (a Dell Latitude E6420).
+
+version: 2.0
+
+session:
+  output_dir: ~/data
+  name_format: "session_{timestamp}"
+  rotation: hourly
+  max_file_size_mb: 100
+
+hardware:
+  auto_discover: true
+  refresh_interval: 60
+  manual_devices:
+    gps_primary: null
+    geiger_counter: null
+
+scheduler:
+  mode: priority_based
+  max_concurrent: 5
+
+sensors:
+  # GPS — gpsd primary. E6420: since 2026-09-14 gpsd reads the internal SiRFstarIV
+  # GSD4e (FT232R by-id path, see /etc/systemd/system/gpsd.service.d/override.conf);
+  # the VK-172 (/dev/ttyACM0) also works when plugged in but gpsd isn't pointed at it.
+  # ModemManager fallback stays in the list for when the MC7750 enumerates again
+  # (absent as of 2026-09-14) — see cellular_mm note below.
+  gps:
+    enabled: true
+    interval: 1.0
+    mode: stream      # collector_v3: one persistent gpsd connection, every receiver's fix (~1/s each);
+                      # collector_v2 ignores this and polls
+    raw_nmea: true    # also each receiver's raw NMEA (incl. u-blox GSV) -> <session>/bulk/*.nmea
+    priority: 1
+    sources: [gpsd, modemmanager]
+    fallback: true
+    timeout: 5
+    # E6420: gpsd owns two receivers since 2026-09-22 (internal SiRF + u-blox 7
+    # VK-172, both by-id). Each is logged under `receivers`; the top-level fix
+    # comes from the SiRF (continuity with its characterization) unless only
+    # the u-blox has a fix.
+    gpsd_primary: FT232R
+
+  # WiFi — Intel Wireless-AC 7260 (wlp3s0) plus the NETGEAR A6210 USB adapter
+  # (wlx000000000000, mt76x2u, dual-band; re-attached 2026-09-27). The A6210's
+  # full dual-band scan takes ~8 s (tested 2026-09-27) and sees more than the
+  # Intel card (82 vs 32 entries in one place), so scan_timeout is 15, not 5. A
+  # missing adapter only costs that interface's scan.
+  wifi:
+    enabled: true
+    interval: 10
+    priority: 2
+    interfaces: [wlp3s0, wlx000000000000]   # the USB adapter is named after its MAC: use yours
+    scan_timeout: 15
+
+  # Radiation — GMC-300E (CH340 USB serial). The by-id path is stable across
+  # plug order and (critically) never touches the PL2303 (067b:2303) empty-slot
+  # bridge that hangs the kernel when opened. Its ttyUSB index varies between boots
+  # (ttyUSB1 in 2025, ttyUSB0 on the 2026-09-13/14 boots, ttyUSB1 again after the
+  # 2026-09-14 reboot); never pin one.
+  radiation:
+    enabled: true
+    interval: 5
+    mode: heartbeat   # collector_v3: the counter sends every second's count (GQ-RFC1201 heartbeat,
+                      # verified on fw 4.81 2026-09-29); collector_v2 ignores this and polls
+    priority: 2
+    device: /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
+    baud_rate: 57600
+
+  # AIS — HackRF One. Quarantines gracefully if HackRF is not attached.
+  ais:
+    enabled: false        # owner 2026-10-10: not by default, the HackRF does the sweep; set true to listen for ships
+    interval: 60
+    priority: 3
+    device: hackrf
+    frequency: 161975000
+    sample_rate: 2000000
+    duration: 20          # seconds on both channels per listen
+    decoder: AIS-catcher  # since 2026-10-11 (docs/AIS.md); gnuais never decoded anything
+    lna_gain: 32
+    vga_gain: 32
+    amp_enable: true
+
+  # ADS-B — FlightAware Pro Stick (1090 MHz bandpass).
+  # Plugin selects by serial; do not pin device_index.
+  adsb:
+    enabled: true
+    interval: 10
+    priority: 2
+    device: rtl-sdr
+    serial: 'SERIAL_HERE'     # your stick's serial (rtl_test lists it)
+    device_index: auto
+    frequency: 1090000000
+    duration: 5
+    gain: 40
+
+  # Bluetooth — v3.1 plugin (bleak + BlueZ D-Bus, no sudo). E6420: ENABLED 2026-09-21.
+  # Standard discovery, not receive-only: BLE active scan + Classic inquiry
+  # (README_V2 "Emissions & Data-Handling Policy"). Stores aggregates (company
+  # ID / service UUID / device class counts, RSSI histogram, flags such as
+  # 0x09C8 and skimmer-module names) plus salted-hash IDs of fixed-address or
+  # flagged devices. No MAC addresses; names only when they match a module
+  # pattern. Shares the Intel 7260 radio with WiFi (coexistence).
+  bluetooth:
+    enabled: true
+    interval: 30
+    priority: 4
+    # E6420 2026-09-23: BLE was listening 10 s in every 30 and missing two
+    # thirds of the time. BLE scanning is passive reception, so a near-continuous
+    # window costs airtime nothing; this is where the owner's reported
+    # interference events live.
+    scan_window: 25
+    scan_every: 30
+    classic: true             # BR/EDR inquiry: skimmer-style serial modules (HC-05/06 ...)
+    classic_window: 11
+    # E6420 2026-09-23: 60 -> 300. Classic inquiry is our single loudest
+    # emission -- 11 s of band-hopping transmission -- and on the 2026-09-23
+    # walk it returned zero devices in nearly every window. It was paying
+    # battery, airtime and an unresolved self-interference question for almost
+    # no information. Still runs, just rarely; skimmer modules are stationary,
+    # so a 5 min period still finds one you linger near.
+    classic_every: 300        # inquiry disturbs WiFi more (shared Intel 7260 radio)
+    flag_company_ids: ['0x09c8']
+    hash_ids: true            # salted hashes of fixed-address/flagged devices; never MACs
+
+  # Spectrum sweep — HackRF. Ranked by excess over the self-noise baseline
+  # (antenna off, same gains): the radio's/host's own peaks (2, 14, 20, 40,
+  # 1228, 5082 MHz ...) run 20-44 dB over the floor and otherwise fill every
+  # "strongest signals" list. See investigations/rf_selfnoise/.
+  spectrum:
+    enabled: true
+    interval: 60
+    priority: 4
+    device: hackrf
+    duration: 25          # enough for `sweeps` passes over 1-6000 MHz
+    start_freq: 1000000
+    end_freq: 6000000000
+    bin_width: 1000000
+    lna_gain: 32
+    vga_gain: 30
+    amp: true
+    baseline_file: ~/.config/data_logger/hackrf_selfnoise_lna32_vga30_amp1.json
+    baseline_margin_db: 10   # single-pass max vs 10-sweep max: allow for pass-to-pass variance
+
+  # Cellular tower / modem GPS via ModemManager.
+  # E6420: DISABLED — cellular modem not currently functional on this box
+  # (in-progress fix). Re-enable once `mmcli -L` reports a modem and update
+  # `modem_index` to match (E6420 MC7750 has historically been index 3;
+  # verify with `mmcli -L` before flipping).
+  cellular_mm:
+    enabled: false
+    interval: 30
+    priority: 3
+    modem_index: 3
+    scan_timeout: 30
+    enable_scan: false
+
+  # Legacy HackRF cellular detection — leave off (superseded by cellular_mm).
+  cellular:
+    enabled: false
+    interval: 120
+    priority: 5
+    device: hackrf
+    bands: [850, 1900]
+    duration: 10
+
+  # ISM — rtl_433 on the Nooelec NESDR SMArt v5 (second unit),
+  # selected by serial. E6420 2026-09-22: this dongle is dedicated to ISM, so
+  # goes_smartee is off and the lock is the SMArt's. Alternates 315 MHz (US TPMS,
+  # remotes) and 433.92 MHz per collect. rtl_433 IDs are stored as salted hashes.
+  ism:
+    enabled: true
+    interval: 30
+    priority: 3
+    device: rtl-sdr
+    serial: 'SERIAL_HERE'
+    resources: [rtl-sdr-smartee]
+    frequencies: [315000000, 433920000]
+    duration: 5
+
+  # GOES weather satellite — Nooelec NESDR SMArt v5 (TCXO).
+  # E6420 2026-09-22: DISABLED. That dongle isn't attached, and the plugged-in
+  # SMArt serves ISM. GOES needs a dish/antenna aimed at the satellite anyway.
+  goes_smartee:
+    enabled: false
+    interval: 30
+    priority: 5
+    gain: 48.0
+    threshold: -30
+    integration_time: 5
+    capture_on_detect: true
+    capture_duration: 10
+    capture_dir: ~/data/goes_captures
+    ppm: 0
+
+  goes:
+    enabled: false
+    interval: 60
+    priority: 7
+    device: rtl-sdr
+    serial: 'SERIAL_HERE'    # NESDR SMArt v5 by serial, not by index (2026-10-06); legacy plugin, use goes_smartee
+    frequency: 1694.1e6
+    duration: 10
+
+  # Camera — Logitech C920 + Coral Edge TPU (PCIe, /dev/apex_0). The plugin
+  # shells out to a pyenv 3.9 env for pycoral; defaults match ~/.pyenv layout.
+  # E6420: ENABLED with model=coral — a host with no TPU disables this.
+  camera:
+    enabled: false   # WALK: owner 2026-09-27 - no video on the webcam; the C920 is used only as c920-mic
+    interval: 10
+    priority: 6
+    device: C920_SERIAL_HERE   # by name (/dev/v4l/by-id), not /dev/videoN: found on any USB port (2026-10-06)
+    model: coral
+    threshold: 0.5
+    timeout: 10
+    # coral_dir: ~/Projects/coral_projects        # uncomment to override default
+    # python: ~/.pyenv/versions/3.9.18/bin/python3
+    # detect_script: ~/Projects/coral_projects/detect_single.py
+
+  # Hue — the webcam as a colour sensor (sensors/hue_plugin.py, 2026-10-06). Mean colour in linear light, a
+  # 12-bin hue histogram, a 3x3 grid of means, the exposure the camera chose. NO image is kept. White balance is
+  # pinned for the measurement and handed back. Shares the `camera` lock with the detector. Not in any
+  # restricted place's allowed list, so the geofence pauses it there like the camera.
+  hue:
+    enabled: false   # WALK: off with the camera (owner 2026-09-27: no video on the webcam) until the owner says otherwise
+    interval: 30
+    priority: 6
+    device: C920_SERIAL_HERE
+    white_balance_k: 5500
+    grid: 3
+    grid_fine: [4, 8]             # 32 cells of mean colour (owner, 2026-10-08); the 3x3 grid stays
+    diffuser: false
+
+  system:
+    enabled: true
+    interval: 10
+    priority: 7
+    timeout: 5
+
+  # Light node: node-6 (Uno R3) + TSL2591, sketch nodes/light_tsl2591 - the dawn project's ground truth.
+  # Streaming: one record per reading (~1/s), raw counts + gain + exposure + lux. Found by its USB serial
+  # (by-id) and its answer to ID?. Not attached = not loaded. It stays at a window, so it is absent on walks.
+  imu:
+    enabled: true    # E6420 walk: the orientation box (node-2, 3 IMUs + 3 magnetometers, fw 2026-11-01a) rides in the pack; paused in restricted places by the geofence
+    device: /dev/serial/by-id/usb-Teensyduino_USB_Serial_SERIAL_HERE-if00
+    expect_id: node-2 imu_box
+    interval: 1
+    priority: 2
+  light:
+    enabled: true
+    mode: stream
+    device: /dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_SERIAL_HERE-if00
+    expect_id: 'node-6 light_tsl2591'
+
+  optical:
+    enabled: true
+    mode: stream
+    device: /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0
+    expect_id: 'node-21 optical_box'
+    usb_id: '10c4:ea60'          # the ESP32 devkits share one USB serial: find the plate by its ID answer on any CP2102 port
+
+  env:
+    enabled: true
+    mode: stream
+    usb_id: '10c4:ea60'          # same shared USB serial: found by its ID answer
+    expect_id: 'node-23 env_box'
+
+  usb_monitor:
+    enabled: true
+    interval: 30
+    priority: 8
+    timeout: 10
+    lookback_lines: 100
+
+  # Audio spectrum — IDT 92HD90BXX codec on E6420. Plugin defaults to
+  # device index 3 (webcam) which requires the C920 attached. If audio
+  # validation fails after a short run, set `device` to the index reported
+  # by `python3 -c "import sounddevice as sd; print(sd.query_devices())"`.
+  # E6420 2026-09-23: interval 30 -> 8. Anomaly analysis of the 2026-09-23 walk
+  # showed bin size is limited by the slowest sensors, and perceived events last
+  # seconds, so 30 s averages them away. Audio is the cheapest sensor to speed up
+  # -- a 1 s capture, no radio, no emission -- and it is the one that actually
+  # caught the 17:17 broadband event.
+  audio_spectrum:
+    enabled: true
+    interval: 8
+    priority: 6
+    # E6420: capture through the audio server's "default" input, by name
+    # (PortAudio indices shift). Resolved to an index by the plugin at
+    # validate(). Tested 2026-09-14: index 3 has no input; hw:1,0 rejects
+    # 32 kHz; the ALSA-named "alsa_input.pci-0000_00_1b.0.analog-stereo"
+    # validates but hangs on a real capture. "default" is the internal mic
+    # unless a Bluetooth/USB headset becomes the default input.
+    # Explicit microphones, recorded at the same moment, one event each (instance =
+    # label). Not `device: default`: on 2026-09-27 plugging in a USB mic made it the
+    # default and the sensor silently switched microphones mid-session. A mic that
+    # is not plugged in yields an invalid event for itself; the others carry on.
+    devices:
+      - label: usb-mic       # JMTek USB mic, knob middle
+        device: alsa_input.usb-0c76_USB_PnP_Audio_Device-00.mono-fallback
+      - label: laptop-mic    # internal mic; spikes to full scale
+        device: alsa_input.pci-0000_00_1b.0.analog-stereo
+      - label: c920-mic      # Logitech C920 webcam's built-in stereo mic (captured mono)
+        device: alsa_input.usb-046d_HD_Pro_Webcam_C920_SERIAL_HERE-02.analog-stereo
+    sample_rate: 32000
+    duration: 1.0
+    fft_size: 4096
+    window: hann
+    extract_features: true
+    timeout: 5
+
+  # Flipper Zero (USB CDC-ACM, official firmware CLI) — RECEIVE ONLY.
+  # E6420: added 2026-09-21. A background thread cycles `subghz rx` over the
+  # frequencies, then `ir rx`, and reads `info power`; collect() just drains
+  # the buffer, so it never stalls GPS. Transmit/power commands are blocked by
+  # an allowlist in sensors/flipper_plugin.py. Decoded Key/Sn/Cnt/... fields
+  # are stored as salted hashes (other people's remote/fob codes) unless
+  # store_raw_keys is true. Port resolved via /dev/serial/by-id + USB 0483:5740.
+  flipper:
+    enabled: true
+    interval: 10
+    priority: 5
+    port: auto
+    # Common US sub-GHz bands; all accepted for RX by this unit (region US), 2026-09-21
+    frequencies: [303875000, 310000000, 315000000, 318000000, 390000000, 418000000, 433920000, 915000000]
+    radio: 0            # 0 = internal CC1101, 1 = external module
+    dwell: 15           # seconds per frequency, protocol decode
+    raw: true           # band activity via rx_raw — statistics only, no pulse data kept
+    raw_dwell: 8        # seconds per frequency; full cycle ≈ 8×(15+5 field) + 8×8 + IR ≈ 3.9 min
+    burst_gap_us: 10000
+    ir: true
+    ir_dwell: 10
+    field: true               # passive reader-field detection (flipper/cli_fielddet, installed 2026-09-22)
+    field_dwell: 5
+    field_poll_ms: 20
+    field_interleave: true    # 5 s after every Sub-GHz dwell
+    power_every: 60
+    store_raw_keys: false
+
+logging:
+  level: INFO
+  file: logger.log
+  console: true
+  rotate_size_mb: 10
+  rotate_count: 5
+
+data:
+  format: jsonl
+  compression: none
+  pretty_print: false
+  include_metadata: true
+
+# Automatic work mode (geofence_policy.py): inside a registry place that carries an
+# allowed_sensors rule (today: `work`), every other sensor is paused until we have
+# clearly left. Live switch, no restart:  python3 geofence_policy.py on | off | status
+geofence_policy:
+  enabled: true              # default when the live switch has never been set
+  registry_db: registry/registry.db   # not shipped: build your own with `python3 -m registry add-entity` (a place with `geofence` and `allowed_sensors` attributes)
+  enter_margin_m: 50         # trigger this far outside the fence, to catch the approach
+  exit_hysteresis_m: 50      # and require this much further out to count as leaving
+  exit_fixes: 5              # leaving = this many good (>=4 sat) fixes outside...
+  exit_seconds: 120          # ...spanning at least this long. No fixes never counts as leaving.
+
+# Watch remote: signed status + marks, see docs/WATCH_CONTROL.md. The firewall must allow
+# 8765/tcp on wlp3s0 (owner: sudo ufw allow in on wlp3s0 to any port 8765 proto tcp).
+control_server:
+  enabled: true
+  host: 0.0.0.0
+  port: 8765
+  key_file: ~/.config/data_logger/control_key
+  beacon: true                 # signed UDP "I'm here" on 8766, silent inside geofences
+  beacon_interfaces: [wlp3s0]
+  dashboard_port: null         # 8770 on the working system: read-only status page on 127.0.0.1 only (dashboard.py, not in this release)
+  dashboard_adb_serial: null   # the adb serial of the docked display, or null. Off since 2026-10-06: owner - do not use the collector to look for it
+  dashboard_keys: {BTN_TL2: mark}   # the display terminal's button P3 (owner 2026-10-06: P1 = KEY_VOLUMEDOWN also turns the volume down; P2 = KEY_VOLUMEUP)
+  dashboard_adb_setup:         # run on the display at every (re)connect
+    - settings put global stay_on_while_plugged_in 3    # stay awake on the cradle: once it sleeps it leaves USB until re-plugged (2026-10-06)
+    - am start -n com.android.browser/.BrowserActivity -a android.intent.action.VIEW -d file:///sdcard/datasponge/index.html
+  display_api: false           # true on the working system: signed /d/* endpoints for the display (display_api.py, not in this release)

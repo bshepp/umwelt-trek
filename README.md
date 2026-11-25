@@ -12,12 +12,12 @@ what it can.
 
 ## Status
 
-**The first part of the code is released: from records to a line.** The feature
-extractor, the table builder, the trainer, the calibrator and the model loader are
-here, with an invented data set to run them on. See [CODE.md](CODE.md). **The collector
-is not released yet.** It exists and is used daily, in a private working repository
-whose history cannot be published (it contains places). A scrubbed copy follows. Until
-it does, this page describes that part of the tool; it is not the tool.
+**The code is released in two parts.** From records to a line: the feature extractor, the table
+builder, the trainer, the calibrator and the model loader, with an invented data set to run them
+on. See [CODE.md](CODE.md). And the collector itself: a scrubbed copy of the code that runs every
+day, with its sensor plugins, the firmware of its microcontroller nodes and the tests that run
+without hardware. See [COLLECTOR.md](COLLECTOR.md). The working repository stays private, because
+its history contains places; the copy carries the code, not the history.
 
 **Models are released.** The first scene lines are published on Hugging Face (below),
 with cards that say exactly what each one can and cannot do.
