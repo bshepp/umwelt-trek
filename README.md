@@ -103,6 +103,9 @@ the number can be believed or only the ranking, and how the data was handled.
 - `bshepp/umwelt-trek-dawn_hue_C0.03`
 - `bshepp/umwelt-trek-dawn_nolight_C0.03`
 
+What the training table holds, how it is labelled and what is wrong with it is written out in
+[docs/TRAINING_DATA.md](docs/TRAINING_DATA.md); its rows are not published.
+
 The models are the exact packets from the working zoo, with their wrapping stripped.
 What never leaves the collecting machine: the per-minute table they were trained on,
 and their per-minute outputs, which are the carrier's days. The feature extractor
