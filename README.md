@@ -117,4 +117,4 @@ messages the two cats of the house have typed into the working session.
 
 ## License
 
-Code: MIT, see [LICENSE](LICENSE). Published models and their cards: CC BY 4.0.
+Code: Apache-2.0, see [LICENSE](LICENSE). Copyright 2026 bshepp. Published models and their cards: CC BY 4.0.

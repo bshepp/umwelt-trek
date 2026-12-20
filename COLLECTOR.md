@@ -80,4 +80,4 @@ including the dated notes that describe a bug and its fix.
 Comments in the code refer to documents (`docs/COLLECTOR_V3.md`, `docs/WATCH_CONTROL.md`, `docs/IMU_BOX.md`
 and others) that are not in this repository yet.
 
-MIT licence.
+Apache-2.0 licence.

@@ -101,4 +101,4 @@ days separately from any retraining come from feedback on coverage and evaluatio
 [the discussion under the article](https://huggingface.co/blog/bshepp/umwelt-trek-models). That feedback was on
 how the results are reported; they have not independently validated the models or the data.
 
-MIT licence.
+Apache-2.0 licence.
